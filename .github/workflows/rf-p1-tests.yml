@@ -63,14 +63,10 @@ jobs:
           #define MICROPROFILE_SCOPE(name)
           EOF
           mkdir -p build-rf/stubs/tsl
-          cat > build-rf/stubs/tsl/robin_map.h <<'EOF'
-          #pragma once
-          #include <unordered_map>
-          namespace tsl { template <typename K, typename V, typename... Args>
-          using robin_map = std::unordered_map<K, V>;
-          template <typename K, typename V, typename... Args>
-          using robin_pg_map = std::unordered_map<K, V>; }
-          EOF
+          curl -fsSL -o build-rf/stubs/tsl/robin_map.h \
+            https://raw.githubusercontent.com/Tessil/robin-map/master/include/tsl/robin_map.h
+          curl -fsSL -o build-rf/stubs/tsl/robin_hash.h \
+            https://raw.githubusercontent.com/Tessil/robin-map/master/include/tsl/robin_hash.h
           cat > build-rf/stubs/common/settings.h <<'EOF'
           #pragma once
           #include <cstdint>
