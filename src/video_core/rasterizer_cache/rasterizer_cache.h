@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <array>
+#include <optional>
 #include <type_traits>
 #include <unordered_map>
 #include <boost/container/small_vector.hpp>
@@ -272,7 +274,88 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
     src_params.size = ((src_params.height - 1) * src_params.stride) + src_params.width;
     src_params.end = src_params.addr + src_params.size;
 
-    const auto [src_surface_id, src_rect] = GetTexCopySurface(src_params);
+    auto [src_surface_id, src_rect] = GetTexCopySurface(src_params);
+    std::optional<SurfaceParams::SplitTiledTexCopy> split_copy;
+
+    // Second chance: a contiguous tiled copy that starts mid tile-row and spans
+    // whole tile rows is not expressible as one rectangle, so GetTexCopySurface()
+    // cannot match it. Scan intersecting surfaces and map it to two strips.
+    if (!src_surface_id && input_gap == 0 && output_gap == 0) {
+        const SurfaceInterval copy_interval{src_params.addr, src_params.end};
+        SurfaceId best_id{};
+        std::optional<SurfaceParams::SplitTiledTexCopy> best_split;
+        u32 best_scale = 0;
+        u8 best_samples = 0;
+        bool best_valid = false;
+        SurfaceInterval best_interval{};
+        bool ambiguous = false;
+
+        ForEachSurfaceInRegion(src_params.addr, src_params.size,
+                               [&](SurfaceId surface_id, Surface& surface) {
+                                   const auto candidate =
+                                       surface.TrySplitTiledTexCopy(src_params.addr, copy_size);
+                                   if (!candidate) {
+                                       return;
+                                   }
+                                   const bool is_valid = surface.IsRegionValid(copy_interval);
+                                   const SurfaceInterval interval = surface.GetInterval();
+                                   auto update = [&] {
+                                       best_id = surface_id;
+                                       best_split = candidate;
+                                       best_scale = surface.res_scale;
+                                       best_samples = surface.sample_count;
+                                       best_valid = is_valid;
+                                       best_interval = interval;
+                                       ambiguous = false;
+                                   };
+                                   if (!best_id) {
+                                       update();
+                                       return;
+                                   }
+                                   const auto better = [&] {
+                                       if (surface.res_scale > best_scale) {
+                                           return true;
+                                       }
+                                       if (surface.res_scale < best_scale) {
+                                           return false;
+                                       }
+                                       if (surface.sample_count > best_samples) {
+                                           return true;
+                                       }
+                                       if (surface.sample_count < best_samples) {
+                                           return false;
+                                       }
+                                       if (is_valid != best_valid) {
+                                           return is_valid;
+                                       }
+                                       return boost::icl::length(interval) >
+                                              boost::icl::length(best_interval);
+                                   }();
+                                   if (better) {
+                                       update();
+                                       return;
+                                   }
+                                   const bool exact_tie =
+                                       surface.res_scale == best_scale &&
+                                       surface.sample_count == best_samples &&
+                                       is_valid == best_valid &&
+                                       boost::icl::length(interval) ==
+                                           boost::icl::length(best_interval);
+                                   if (exact_tie) {
+                                       // Container order is not a valid tie-breaker.
+                                       ambiguous = true;
+                                   }
+                               });
+
+        if (!ambiguous && best_id) {
+            ValidateSurface(best_id, src_params.addr, src_params.size);
+            // ValidateSurface can upload and grow slot_surfaces; the SurfaceId
+            // stays valid but all references must be re-acquired below.
+            split_copy = best_split;
+            src_surface_id = best_id;
+        }
+    }
+
     if (!src_surface_id) {
         if (TextureCopyFromFill(src_params, config.GetPhysicalOutputAddress(), output_width,
                                 output_gap, input_width + input_gap)) {
@@ -283,19 +366,25 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
     }
 
     const SurfaceParams src_info = slot_surfaces[src_surface_id];
+    const u32 copy_width = split_copy ? split_copy->copy_width
+                                      : src_rect.GetWidth() / src_info.res_scale;
+    const u32 copy_height = split_copy ? split_copy->copy_height
+                                       : src_rect.GetHeight() / src_info.res_scale;
     if (output_gap != 0 &&
-        (output_width != src_info.BytesInPixels(src_rect.GetWidth() / src_info.res_scale) *
-                             (src_info.is_tiled ? 8 : 1) ||
+        (output_width != src_info.BytesInPixels(copy_width) * (src_info.is_tiled ? 8 : 1) ||
          output_gap % src_info.BytesInPixels(src_info.is_tiled ? 64 : 1) != 0)) {
-        return false;
+        return Settings::values.skip_texture_copy.GetValue();
     }
 
     SurfaceParams dst_params = src_info;
     dst_params.addr = config.GetPhysicalOutputAddress();
-    dst_params.width = src_rect.GetWidth() / src_info.res_scale;
+    dst_params.width = copy_width;
     dst_params.stride =
         dst_params.width + src_info.PixelsInBytes(src_info.is_tiled ? output_gap / 8 : output_gap);
-    dst_params.height = src_rect.GetHeight() / src_info.res_scale;
+    dst_params.height = copy_height;
+    if (split_copy) {
+        dst_params.levels = 1;
+    }
     dst_params.res_scale = src_info.res_scale;
     dst_params.UpdateParams();
 
@@ -312,25 +401,67 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
 
     if (dst_surface.type == SurfaceType::Texture ||
         !CheckFormatsBlittable(src_surface.pixel_format, dst_surface.pixel_format)) {
-        return false;
+        return Settings::values.skip_texture_copy.GetValue();
     }
 
-    if (src_rect.GetWidth() != dst_rect.GetWidth()) {
+    if (!split_copy && src_rect.GetWidth() != dst_rect.GetWidth()) {
         LOG_ERROR(
             HW_GPU,
             "Surface source and destination width mismatch, skipping... src_width={}, dst_width={}",
             src_rect.GetWidth(), dst_rect.GetHeight());
-        return false;
+        return Settings::values.skip_texture_copy.GetValue();
     }
 
-    const TextureCopy texture_copy = {
-        .src_level = src_surface.LevelOf(src_params.addr),
-        .dst_level = dst_surface.LevelOf(dst_params.addr),
-        .src_offset = {src_rect.left, src_rect.bottom},
-        .dst_offset = {dst_rect.left, dst_rect.bottom},
-        .extent = {src_rect.GetWidth(), src_rect.GetHeight()},
+    const u32 src_level = split_copy ? split_copy->level : src_surface.LevelOf(src_params.addr);
+    const u32 dst_level = dst_surface.LevelOf(dst_params.addr);
+    const auto make_copy = [&](const Common::Rectangle<u32>& src,
+                               const Common::Rectangle<u32>& dst) {
+        return TextureCopy{
+            .src_level = src_level,
+            .dst_level = dst_level,
+            .src_offset = {src.left, src.bottom},
+            .dst_offset = {dst.left, dst.bottom},
+            .extent = {src.GetWidth(), src.GetHeight()},
+        };
     };
-    runtime.CopyTextures(src_surface, dst_surface, texture_copy);
+
+    if (split_copy) {
+        // Conservative first version: same scale, same samples, same format.
+        // This keeps strip rectangles in a one-to-one pixel mapping and avoids
+        // relying on backend blit semantics.
+        if (src_surface.res_scale != dst_surface.res_scale ||
+            src_surface.sample_count != dst_surface.sample_count ||
+            src_surface.pixel_format != dst_surface.pixel_format) {
+            return Settings::values.skip_texture_copy.GetValue();
+        }
+
+        const Common::Rectangle<u32> dst_unscaled = dst_surface.GetSubRect(dst_params);
+        const u32 left_w = split_copy->dst_left_width;
+        const Common::Rectangle<u32> src_left = split_copy->src_left_strip * src_surface.res_scale;
+        const Common::Rectangle<u32> src_right = split_copy->src_right_strip * src_surface.res_scale;
+        const Common::Rectangle<u32> dst_left{
+            dst_unscaled.left, dst_unscaled.top, dst_unscaled.left + left_w, dst_unscaled.bottom};
+        const Common::Rectangle<u32> dst_right{
+            dst_unscaled.left + left_w, dst_unscaled.top, dst_unscaled.right, dst_unscaled.bottom};
+
+        if (src_left.GetWidth() != dst_left.GetWidth() ||
+            src_left.GetHeight() != dst_left.GetHeight() ||
+            src_right.GetWidth() != dst_right.GetWidth() ||
+            src_right.GetHeight() != dst_right.GetHeight()) {
+            return Settings::values.skip_texture_copy.GetValue();
+        }
+
+        const std::array copies{make_copy(src_left, dst_left), make_copy(src_right, dst_right)};
+        // Submit both strips in one backend call. All checks are complete, so a
+        // backend failure cannot leave only one strip committed by fast path.
+        if (!runtime.CopyTextures(src_surface, dst_surface, copies)) {
+            return Settings::values.skip_texture_copy.GetValue();
+        }
+    } else {
+        if (!runtime.CopyTextures(src_surface, dst_surface, make_copy(src_rect, dst_rect))) {
+            return Settings::values.skip_texture_copy.GetValue();
+        }
+    }
     MarkDebugUsage(src_surface, SurfaceUsageBits::TransferSource);
     MarkDebugUsage(dst_surface, SurfaceUsageBits::TransferDest);
     RecordDebugOp(SurfaceOp::Copy, dst_params.addr, dst_params.end, &dst_surface, &src_surface);
