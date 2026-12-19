@@ -41,5 +41,5 @@ jobs:
             build-rf/main.cpp build-rf/stubs.cpp \
             src/tests/video_core/surface_params.cpp \
             src/video_core/rasterizer_cache/surface_params.cpp \
-            -lfmt -o build-rf/surface_params_tests
+            -lCatch2Main -lCatch2 -lfmt -o build-rf/surface_params_tests
           ./build-rf/surface_params_tests "[video_core]"
