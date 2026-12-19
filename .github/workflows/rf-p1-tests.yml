@@ -62,6 +62,13 @@ jobs:
           #define MICROPROFILE_DECLARE(name)
           #define MICROPROFILE_SCOPE(name)
           EOF
+          mkdir -p build-rf/stubs/tsl
+          cat > build-rf/stubs/tsl/robin_map.h <<'EOF'
+          #pragma once
+          #include <unordered_map>
+          namespace tsl { template <typename K, typename V, typename... Args>
+          using robin_map = std::unordered_map<K, V>; }
+          EOF
           cat > build-rf/stubs/common/settings.h <<'EOF'
           #pragma once
           #include <cstdint>
