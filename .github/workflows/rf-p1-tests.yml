@@ -1,0 +1,33 @@
+name: rf-p1-tests
+
+on:
+  push:
+    branches: [ "p1/**", "experimental/rf-optimization" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-catch2:
+    runs-on: ubuntu-latest
+    container:
+      image: opensauce04/azahar-build-environment:latest
+      options: -u 1001
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Configure and build Catch2 tests
+        run: |
+          mkdir build && cd build
+          cmake .. -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_TESTS=ON \
+            -DCITRA_USE_PRECOMPILED_HEADERS=OFF \
+            -DENABLE_ROOM_STANDALONE=OFF
+          ninja tests
+      - name: Run video_core tests
+        run: |
+          cd build
+          ./bin/Release/tests "[video_core]"
