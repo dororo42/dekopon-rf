@@ -11,6 +11,7 @@
 #include <boost/container/small_vector.hpp>
 #include <boost/range/iterator_range.hpp>
 #include "common/alignment.h"
+#include "common/horizon_profiling.h"
 #include "common/logging/log.h"
 #include "common/microprofile.h"
 #include "common/scope_exit.h"
@@ -28,6 +29,13 @@
 namespace VideoCore {
 
 MICROPROFILE_DECLARE(RasterizerCache_CopySurface);
+
+// Split-copy instrumentation: emitted into the Switch sampler's counter dump
+// so a real-game session can prove whether the fast path is ever hit.
+inline Common::HorizonProfiling::Counter g_split_copy_scan{"rf.split_copy.scan"};
+inline Common::HorizonProfiling::Counter g_split_copy_candidate{"rf.split_copy.candidate"};
+inline Common::HorizonProfiling::Counter g_split_copy_hit{"rf.split_copy.hit"};
+inline Common::HorizonProfiling::Counter g_split_copy_rejected{"rf.split_copy.rejected"};
 MICROPROFILE_DECLARE(RasterizerCache_UploadSurface);
 MICROPROFILE_DECLARE(RasterizerCache_DownloadSurface);
 MICROPROFILE_DECLARE(RasterizerCache_Invalidation);
@@ -281,6 +289,7 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
     // whole tile rows is not expressible as one rectangle, so GetTexCopySurface()
     // cannot match it. Scan intersecting surfaces and map it to two strips.
     if (!src_surface_id && input_gap == 0 && output_gap == 0) {
+        g_split_copy_scan.Add();
         const SurfaceInterval copy_interval{src_params.addr, src_params.end};
         SurfaceId best_id{};
         std::optional<SurfaceParams::SplitTiledTexCopy> best_split;
@@ -297,6 +306,7 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
                                    if (!candidate) {
                                        return;
                                    }
+                                   g_split_copy_candidate.Add();
                                    const bool is_valid = surface.IsRegionValid(copy_interval);
                                    const SurfaceInterval interval = surface.GetInterval();
                                    auto update = [&] {
@@ -353,6 +363,8 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
             // stays valid but all references must be re-acquired below.
             split_copy = best_split;
             src_surface_id = best_id;
+        } else if (ambiguous) {
+            g_split_copy_rejected.Add();
         }
     }
 
@@ -432,6 +444,7 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
         if (src_surface.res_scale != dst_surface.res_scale ||
             src_surface.sample_count != dst_surface.sample_count ||
             src_surface.pixel_format != dst_surface.pixel_format) {
+            g_split_copy_rejected.Add();
             return Settings::values.skip_texture_copy.GetValue();
         }
 
@@ -448,6 +461,7 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
             src_left.GetHeight() != dst_left.GetHeight() ||
             src_right.GetWidth() != dst_right.GetWidth() ||
             src_right.GetHeight() != dst_right.GetHeight()) {
+            g_split_copy_rejected.Add();
             return Settings::values.skip_texture_copy.GetValue();
         }
 
@@ -455,8 +469,10 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
         // Submit both strips in one backend call. All checks are complete, so a
         // backend failure cannot leave only one strip committed by fast path.
         if (!runtime.CopyTextures(src_surface, dst_surface, copies)) {
+            g_split_copy_rejected.Add();
             return Settings::values.skip_texture_copy.GetValue();
         }
+        g_split_copy_hit.Add();
     } else {
         if (!runtime.CopyTextures(src_surface, dst_surface, make_copy(src_rect, dst_rect))) {
             return Settings::values.skip_texture_copy.GetValue();
