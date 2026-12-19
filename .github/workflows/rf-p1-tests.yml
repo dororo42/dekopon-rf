@@ -89,5 +89,5 @@ jobs:
           cat > build-rf/cache_check.cpp <<'EOF'
           #include "video_core/rasterizer_cache/rasterizer_cache.h"
           EOF
-          g++ -std=c++23 -fsyntax-only -Isrc -Iexternals -Ibuild-rf/stubs \
+          g++ -std=c++23 -fsyntax-only -Ibuild-rf/stubs -Isrc -Iexternals \
             build-rf/cache_check.cpp
