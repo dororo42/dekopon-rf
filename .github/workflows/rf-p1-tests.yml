@@ -11,9 +11,6 @@ permissions:
 jobs:
   host-catch2:
     runs-on: ubuntu-latest
-    container:
-      image: opensauce04/azahar-build-environment:latest
-      options: -u 1001
     steps:
       - name: Free runner disk space
         run: |
@@ -22,16 +19,27 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
-      - name: Configure and build Catch2 tests
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libboost-dev
+      - name: Build and run split-copy geometry tests
         run: |
-          mkdir build && cd build
-          cmake .. -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DENABLE_TESTS=ON \
-            -DCITRA_USE_PRECOMPILED_HEADERS=OFF \
-            -DENABLE_ROOM_STANDALONE=OFF
-          ninja tests
-      - name: Run video_core tests
-        run: |
-          cd build
-          ./bin/Release/tests "[video_core]"
+          set -euxo pipefail
+          # Standalone target: only the files needed by the pure geometry step.
+          # Avoids linking the full emulator (which exceeds hosted runner disk).
+          mkdir -p build-rf
+          cat > build-rf/main.cpp <<'EOF'
+          #define CATCH_CONFIG_MAIN
+          #include <catch2/catch_all.hpp>
+          EOF
+          g++ -std=c++23 -O1 -Isrc -Iexternals/catch2/src \
+            build-rf/main.cpp \
+            src/tests/video_core/surface_params.cpp \
+            src/video_core/rasterizer_cache/surface_params.cpp \
+            src/common/assert.cpp \
+            src/common/logging/backend.cpp \
+            src/common/logging/log.cpp \
+            src/common/logging/filter.cpp \
+            src/common/logging/formatter.cpp \
+            src/common/logging/text_formatter.cpp \
+            -o build-rf/surface_params_tests
+          ./build-rf/surface_params_tests "[video_core]"
