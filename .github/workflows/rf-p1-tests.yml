@@ -18,28 +18,27 @@ jobs:
           df -h
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
+          submodules: false
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libboost-dev
+        run: sudo apt-get update && sudo apt-get install -y catch2 libboost-dev libfmt-dev
       - name: Build and run split-copy geometry tests
         run: |
           set -euxo pipefail
-          # Standalone target: only the files needed by the pure geometry step.
-          # Avoids linking the full emulator (which exceeds hosted runner disk).
           mkdir -p build-rf
           cat > build-rf/main.cpp <<'EOF'
           #define CATCH_CONFIG_MAIN
           #include <catch2/catch_all.hpp>
           EOF
-          g++ -std=c++23 -O1 -Isrc -Iexternals/catch2/src \
-            build-rf/main.cpp \
+          # Minimal stubs for symbols referenced only by ASSERT paths, which are
+          # not taken in these pure-geometry tests.
+          cat > build-rf/stubs.cpp <<'EOF'
+          #include "common/common_types.h"
+          namespace Common::Log { void Stop() {} }
+          [[noreturn]] void Crash() { std::abort(); }
+          EOF
+          g++ -std=c++23 -O1 -Isrc \
+            build-rf/main.cpp build-rf/stubs.cpp \
             src/tests/video_core/surface_params.cpp \
             src/video_core/rasterizer_cache/surface_params.cpp \
-            src/common/assert.cpp \
-            src/common/logging/backend.cpp \
-            src/common/logging/log.cpp \
-            src/common/logging/filter.cpp \
-            src/common/logging/formatter.cpp \
-            src/common/logging/text_formatter.cpp \
-            -o build-rf/surface_params_tests
+            -lfmt -o build-rf/surface_params_tests
           ./build-rf/surface_params_tests "[video_core]"
