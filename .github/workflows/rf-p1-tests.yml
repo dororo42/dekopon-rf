@@ -56,7 +56,7 @@ jobs:
           # Compiles rasterizer_cache.h to catch Task B type/API errors without
           # linking the full emulator. Generated headers from submodules are not
           # needed for a syntax-only pass of this translation unit.
-          mkdir -p build-rf/stubs
+          mkdir -p build-rf/stubs/common
           cat > build-rf/stubs/microprofile.h <<'EOF'
           #pragma once
           #define MICROPROFILE_DECLARE(name)
