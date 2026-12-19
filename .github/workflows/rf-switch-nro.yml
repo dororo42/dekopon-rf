@@ -1,0 +1,72 @@
+name: rf-switch-nro
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "p1/**" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-nro:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64:latest
+    steps:
+      - name: Install build tools
+        run: |
+          dkp-pacman -Syyu --noconfirm
+          dkp-pacman -S --needed --noconfirm \
+            switch-freetype switch-bzip2 switch-libpng switch-zlib \
+            switch-curl switch-libexpat
+          apt-get update || true
+          apt-get install -y --no-install-recommends cmake ninja-build meson \
+            python3-pip glslang-tools rustc cargo libclang-dev clang git || true
+          python3 -m pip install --break-system-packages meson || true
+
+      - name: Checkout Dekopon
+        uses: actions/checkout@v4
+        with:
+          path: dekopon
+          submodules: recursive
+
+      - name: Clone sibling dependencies
+        run: |
+          git clone --depth 1 https://github.com/PalindromicBreadLoaf/deko3d-ex.git deko3d-ex
+          git clone --depth 1 -b TLS-support https://github.com/PalindromicBreadLoaf/libnx-dlink.git libnx-dlink
+          git clone --depth 1 https://github.com/PalindromicBreadLoaf/libuamrt.git libuamrt
+
+      - name: Build deko3d-ex and libnx-dlink
+        run: |
+          make -C deko3d-ex -j$(nproc)
+          make -C libnx-dlink -j$(nproc)
+
+      - name: Build libuamrt (host tool + dnro host sources)
+        run: |
+          cd libuamrt
+          meson setup build
+          ninja -C build
+          export RUSTUP_TOOLCHAIN=stable
+          cross/rust/build-std-sysroot.sh
+          meson setup build-dnro --cross-file cross/switch-dnro.cross \
+            -Druntime=true -Ddnro=true -Ddlink_dir="$PWD/../libnx-dlink"
+          ninja -C build-dnro
+
+      - name: Configure Dekopon for Switch
+        run: |
+          cmake -S dekopon -B dekopon/build/switch \
+            -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DENABLE_VULKAN=OFF
+
+      - name: Build NRO
+        run: cmake --build dekopon/build/switch --target citra_switch_nro -j$(nproc)
+
+      - name: Upload NRO
+        uses: actions/upload-artifact@v4
+        with:
+          name: dekopon-rf-optimized
+          path: dekopon/build/switch/src/citra_switch/dekopon.nro
+          if-no-files-found: error
