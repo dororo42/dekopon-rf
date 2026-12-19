@@ -32,6 +32,7 @@ jobs:
           # Minimal stubs for symbols referenced only by ASSERT paths, which are
           # not taken in these pure-geometry tests.
           cat > build-rf/stubs.cpp <<'EOF'
+          #include <cstdlib>
           #include "common/common_types.h"
           namespace Common::Log { void Stop() {} }
           [[noreturn]] void Crash() { std::abort(); }
