@@ -34,12 +34,18 @@ jobs:
           cat > build-rf/stubs.cpp <<'EOF'
           #include <cstdlib>
           #include "common/common_types.h"
+          #include "common/logging/types.h"
           namespace Common::Log { void Stop() {} }
           [[noreturn]] void Crash() { std::abort(); }
+          namespace Common::Log {
+          void FmtLogMessageImpl(Class, Level, const char*, unsigned int, const char*,
+                                 fmt::string_view, const fmt::format_args&) {}
+          } // namespace Common::Log
           EOF
           g++ -std=c++23 -O1 -Isrc \
             build-rf/main.cpp build-rf/stubs.cpp \
             src/tests/video_core/surface_params.cpp \
             src/video_core/rasterizer_cache/surface_params.cpp \
+            src/video_core/rasterizer_cache/pixel_format.cpp \
             -lCatch2Main -lCatch2 -lfmt -o build-rf/surface_params_tests
           ./build-rf/surface_params_tests "[video_core]"
