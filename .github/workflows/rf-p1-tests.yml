@@ -67,6 +67,8 @@ jobs:
             https://raw.githubusercontent.com/Tessil/robin-map/master/include/tsl/robin_map.h
           curl -fsSL -o build-rf/stubs/tsl/robin_hash.h \
             https://raw.githubusercontent.com/Tessil/robin-map/master/include/tsl/robin_hash.h
+          curl -fsSL -o build-rf/stubs/robin_growth_policy.h \
+            https://raw.githubusercontent.com/Tessil/robin-map/master/include/tsl/robin_growth_policy.h
           cat > build-rf/stubs/common/settings.h <<'EOF'
           #pragma once
           #include <cstdint>
