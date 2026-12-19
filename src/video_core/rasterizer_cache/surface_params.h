@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <boost/icl/right_open_interval.hpp>
 #include "common/math_util.h"
 #include "video_core/custom_textures/custom_format.h"
@@ -17,6 +19,24 @@ constexpr std::size_t MAX_PICA_LEVELS = 8;
 
 class SurfaceParams {
 public:
+    /// Pure geometry result for a contiguous tiled copy that spans whole tile rows
+    /// but starts in the middle of a tile row. Coordinates are unscaled and use
+    /// the same top-to-bottom convention as GetSubRect().
+    struct SplitTiledTexCopy {
+        u32 level{};
+        u32 copy_width{};
+        u32 copy_height{};
+        Common::Rectangle<u32> src_left_strip{};
+        Common::Rectangle<u32> src_right_strip{};
+        u32 dst_left_width{};
+    };
+
+    /// Maps a contiguous tiled TextureCopy interval into two GPU-copyable strips.
+    /// Returns std::nullopt for every case this narrow fast path does not handle;
+    /// callers must fall back to the original path.
+    [[nodiscard]] std::optional<SplitTiledTexCopy> TrySplitTiledTexCopy(PAddr copy_addr,
+                                                                        u32 copy_size) const;
+
     /// Returns true if other_surface matches exactly params
     bool ExactMatch(const SurfaceParams& other_surface) const;
 

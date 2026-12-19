@@ -2,6 +2,8 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <limits>
+
 #include "common/alignment.h"
 #include "video_core/rasterizer_cache/surface_params.h"
 
@@ -55,6 +57,84 @@ bool SurfaceParams::CanTexCopy(const SurfaceParams& texcopy_params) const {
     }
 
     return FromInterval(copy_interval).GetInterval() == copy_interval;
+}
+
+std::optional<SurfaceParams::SplitTiledTexCopy> SurfaceParams::TrySplitTiledTexCopy(
+    PAddr copy_addr, u32 copy_size) const {
+    // Narrow fast path: a tile-aligned, row-unaligned copy covering whole tile rows.
+    // Anything else must be rejected so the caller keeps the original path.
+    if (!is_tiled || pixel_format == PixelFormat::Invalid || type == SurfaceType::Fill ||
+        width != stride || copy_size == 0) {
+        return std::nullopt;
+    }
+
+    // Compare before subtracting to avoid wrapping on copy_addr + copy_size.
+    if (copy_addr < addr || copy_addr > end || copy_size > end - copy_addr) {
+        return std::nullopt;
+    }
+
+    const u32 target_level = LevelOf(copy_addr);
+    const SurfaceInterval copy_interval{copy_addr, copy_addr + copy_size};
+    if ((LevelInterval(target_level) & copy_interval) != copy_interval) {
+        return std::nullopt;
+    }
+
+    const u32 width_lod = width >> target_level;
+    const u32 height_lod = height >> target_level;
+    if (width_lod < 16 || height_lod < 16 || width_lod % 8 != 0 || height_lod % 8 != 0) {
+        return std::nullopt;
+    }
+
+    const u32 tile_bytes = BytesInPixels(64);
+    // Use 64-bit intermediates for the row-span multiplication and reject values
+    // that cannot be represented in u32 rather than wrapping around.
+    const u64 tile_row_bytes_u64 = static_cast<u64>(BytesInPixels(8)) * width_lod;
+    if (tile_bytes == 0 || tile_row_bytes_u64 == 0 || tile_row_bytes_u64 > std::numeric_limits<u32>::max()) {
+        return std::nullopt;
+    }
+    const u32 tile_row_bytes = static_cast<u32>(tile_row_bytes_u64);
+
+    const u32 offset = copy_addr - mipmap_offsets[target_level];
+    if (offset % tile_bytes != 0) {
+        return std::nullopt;
+    }
+
+    const u32 row_rem = offset % tile_row_bytes;
+    if (row_rem == 0 || copy_size % tile_row_bytes != 0) {
+        return std::nullopt;
+    }
+
+    const u32 split_tx = row_rem / tile_bytes;
+    const u32 start_ty = offset / tile_row_bytes;
+    const u32 copy_tile_rows = copy_size / tile_row_bytes;
+    const u32 height_tiles = height_lod / 8;
+    if (split_tx == 0 || split_tx >= width_lod / 8) {
+        return std::nullopt;
+    }
+    // Check with 64-bit arithmetic: start_ty + copy_tile_rows must stay strictly
+    // inside the level so both strips have non-zero height.
+    if (static_cast<u64>(start_ty) + copy_tile_rows >= height_tiles) {
+        return std::nullopt;
+    }
+
+    const u32 split_x = split_tx * 8;
+    const u32 left_w = width_lod - split_x;
+    const u32 copy_h = copy_tile_rows * 8;
+    const u32 right_top = height_lod - (start_ty + 1) * 8;
+    const u32 right_bottom = height_lod - (start_ty + 1 + copy_tile_rows) * 8;
+
+    return SplitTiledTexCopy{
+        .level = target_level,
+        .copy_width = width_lod,
+        .copy_height = copy_h,
+        // Coordinates follow GetSubRect(): top is the larger Y value.
+        // The right strip is the leading tile-column range at this row offset;
+        // the left strip is the trailing range, matching RF's naming.
+        .src_left_strip = {split_x, height_lod - start_ty * 8, width_lod,
+                           height_lod - (start_ty + copy_tile_rows) * 8},
+        .src_right_strip = {0, right_top, split_x, right_bottom},
+        .dst_left_width = left_w,
+    };
 }
 
 void SurfaceParams::UpdateParams() {
