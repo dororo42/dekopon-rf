@@ -252,6 +252,17 @@ Result SaveDataArchive::CreateFile(const FileSys::Path& path, u64 size, u32 attr
     }
 
     FileUtil::IOFile file(full_path, "wb");
+#ifdef __SWITCH__
+    // Switch SD cards (FAT/exFAT) can reject seeking past EOF. Preallocate the
+    // full length before writing instead of relying on sparse-file creation.
+    // Adapted from Beliveforever/woplay-azahar-rf (GPL-3.0-or-later).
+    if (file.IsOpen() && file.Resize(size) && file.Flush() && file.Close()) {
+        return ResultSuccess;
+    }
+    if (file.IsOpen()) {
+        file.Clear();
+    }
+#endif
     // Creates a sparse file (or a normal file on filesystems without the concept of sparse files)
     // We do this by seeking to the right size, then writing a single null byte.
     if (file.Seek(size - 1, SEEK_SET) && file.WriteBytes("", 1) == 1) {
