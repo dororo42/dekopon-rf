@@ -33,6 +33,7 @@ jobs:
           # not taken in these pure-geometry tests.
           cat > build-rf/stubs.cpp <<'EOF'
           #include <cstdlib>
+          #include <fmt/format.h>
           #include "common/common_types.h"
           #include "common/logging/types.h"
           namespace Common::Log { void Stop() {} }
