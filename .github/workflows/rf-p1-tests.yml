@@ -62,6 +62,30 @@ jobs:
           #define MICROPROFILE_DECLARE(name)
           #define MICROPROFILE_SCOPE(name)
           EOF
+          cat > build-rf/stubs/common/settings.h <<'EOF'
+          #pragma once
+          #include <cstdint>
+          namespace Settings {
+          enum class TextureFilter : int { NoFilter, Nearest, Linear };
+          enum class TextureSampling : int { GameControlled, NearestNeighbor, Linear };
+          enum class AnisotropyLevel : int {};
+          template <typename T> struct Setting {
+              T value{};
+              const T& GetValue() const { return value; }
+              operator const T&() const { return value; }
+          };
+          struct Values {
+              Setting<bool> skip_texture_copy;
+              Setting<bool> dump_textures;
+              Setting<bool> custom_textures;
+              Setting<bool> skip_cpu_write;
+              Setting<TextureFilter> texture_filter;
+              Setting<TextureSampling> texture_sampling;
+              Setting<AnisotropyLevel> anisotropic_filtering;
+          };
+          inline Values values;
+          } // namespace Settings
+          EOF
           cat > build-rf/cache_check.cpp <<'EOF'
           #include "video_core/rasterizer_cache/rasterizer_cache.h"
           EOF
