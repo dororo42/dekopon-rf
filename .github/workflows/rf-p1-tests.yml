@@ -67,13 +67,19 @@ jobs:
           #pragma once
           #include <unordered_map>
           namespace tsl { template <typename K, typename V, typename... Args>
-          using robin_map = std::unordered_map<K, V>; }
+          using robin_map = std::unordered_map<K, V>;
+          template <typename K, typename V, typename... Args>
+          using robin_pg_map = std::unordered_map<K, V>; }
           EOF
           cat > build-rf/stubs/common/settings.h <<'EOF'
           #pragma once
           #include <cstdint>
           namespace Settings {
-          enum class TextureFilter : int { NoFilter, Nearest, Linear };
+          enum class TextureFilter : unsigned { NoFilter, Nearest, Linear };
+          enum class AspectRatio : int {};
+          enum class StereoRenderOption : int {};
+          enum class SmallScreenPosition : int {};
+          enum class LayoutOption : int {};
           enum class TextureSampling : int { GameControlled, NearestNeighbor, Linear };
           enum class AnisotropyLevel : int {};
           template <typename T> struct Setting {
@@ -89,6 +95,7 @@ jobs:
               Setting<TextureFilter> texture_filter;
               Setting<TextureSampling> texture_sampling;
               Setting<AnisotropyLevel> anisotropic_filtering;
+              Setting<StereoRenderOption> render_3d;
           };
           inline Values values;
           } // namespace Settings
