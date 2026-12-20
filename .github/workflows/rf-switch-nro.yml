@@ -31,6 +31,8 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustc" --version
+          "$HOME/.cargo/bin/cargo" install bindgen-cli --locked || true
+          "$HOME/.cargo/bin/bindgen" --version || true
 
       - name: Checkout Dekopon
         uses: actions/checkout@v4
