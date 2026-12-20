@@ -24,7 +24,6 @@
 #include "common/horizon_clocks.h"
 #include "common/horizon_profiling.h"
 #include "common/horizon_thread.h"
-#include "common/logging/log.h"
 
 namespace Common {
 void StopAllThreadWorkers();
@@ -36,6 +35,19 @@ size_t __nx_heap_size = 0;
 }
 
 namespace {
+
+// Lightweight diagnostic log that does not include common/logging/log.h:
+// citra_switch.cpp includes <switch.h> first, whose libnx `u128` typedef
+// conflicts with common_types.h's `u128`. Write directly to the SD card so
+// users can retrieve the file without a debugger/nxlink connection.
+void RfDiagLog(const char* line) {
+    FILE* f = std::fopen("sdmc:/switch/dekopon/rf-diag.txt", "a");
+    if (f == nullptr) {
+        return;
+    }
+    std::fputs(line, f);
+    std::fclose(f);
+}
 
 constexpr std::array<std::pair<u64, SwitchFrontend::InputButton>, 20> button_map{{
     {HidNpadButton_A, SwitchFrontend::InputButton::A},
@@ -145,9 +157,11 @@ SwitchFrontend::MotionState PollMotion(PadState& pad) {
         if (style_set != last_style_set || attributes != last_attributes) {
             const bool left = (attributes & HidNpadAttribute_IsLeftConnected) != 0;
             const bool right = (attributes & HidNpadAttribute_IsRightConnected) != 0;
-            LOG_INFO(Frontend,
-                     "Controller state: style_set=0x{:x} left_connected={} right_connected={}",
-                     style_set, left, right);
+            char line[192];
+            std::snprintf(line, sizeof(line),
+                          "[RF-DIAG] Controller state: style_set=0x%llx left=%d right=%d\n",
+                          static_cast<unsigned long long>(style_set), left ? 1 : 0, right ? 1 : 0);
+            RfDiagLog(line);
             last_style_set = style_set;
             last_attributes = attributes;
         }
@@ -524,7 +538,7 @@ int main(int argc, char* argv[]) {
     hidInitializeTouchScreen();
 
     SwitchFrontend::InitializeInput();
-    LOG_INFO(Frontend, "Input initialized; configuring standard pad style set");
+    RfDiagLog("[RF-DIAG] Input initialized; configuring standard pad style set\n");
 
     std::string pending_rom = (argc > 1 && argv[1] != nullptr) ? argv[1] : std::string{};
 
@@ -549,10 +563,13 @@ int main(int argc, char* argv[]) {
 
         padConfigureInput(1, HidNpadStyleSet_NpadStandard);
         padInitializeDefault(&pad);
-        LOG_INFO(Frontend, "Launching ROM '{}'", rom);
+        char line[512];
+        std::snprintf(line, sizeof(line), "[RF-DIAG] Launching ROM '%s'\n", rom.c_str());
+        RfDiagLog(line);
         StartSixAxis();
         RunGame(pad, rom);
-        LOG_INFO(Frontend, "ROM '{}' exited", rom);
+        std::snprintf(line, sizeof(line), "[RF-DIAG] ROM '%s' exited\n", rom.c_str());
+        RfDiagLog(line);
         SwitchFrontend::Bench::OnGameStopped();
         StopSixAxis();
     }
