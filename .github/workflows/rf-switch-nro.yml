@@ -20,7 +20,8 @@ jobs:
             switch-curl switch-libexpat
           apt-get update || true
           apt-get install -y --no-install-recommends cmake ninja-build meson \
-            python3-pip glslang-tools rustc cargo libclang-dev clang git || true
+            python3-pip glslang-tools rustc cargo libclang-dev clang git \
+            bison flex || true
           python3 -m pip install --break-system-packages meson || true
 
       - name: Checkout Dekopon
@@ -34,6 +35,15 @@ jobs:
           git clone --depth 1 https://github.com/PalindromicBreadLoaf/deko3d-ex.git deko3d-ex
           git clone --depth 1 -b TLS-support https://github.com/PalindromicBreadLoaf/libnx-dlink.git libnx-dlink
           git clone --depth 1 https://github.com/PalindromicBreadLoaf/libuamrt.git libuamrt
+          git clone --depth 1 https://github.com/devkitPro/dekotools.git dekotools
+
+      - name: Build dekotools (host: dekodef/dekomme)
+        run: |
+          meson setup dekotools/build dekotools
+          ninja -C dekotools/build
+          install -m 755 dekotools/build/dekodef /usr/local/bin/dekodef
+          install -m 755 dekotools/build/dekomme /usr/local/bin/dekomme
+          dekodef --help 2>&1 | head -2 || true
 
       - name: Build deko3d-ex and libnx-dlink
         run: |
