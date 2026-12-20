@@ -75,12 +75,20 @@ jobs:
           meson setup build
           ninja -C build
           export RUSTUP_TOOLCHAIN=stable
-          # Newer cargo emits rlibs into release/ rather than release/deps/;
-          # patch the script's glob to search both (the original aborts on cp).
-          sed -i 's|"$work/target/$tgt/release/deps/"\*.rlib "$work/target/$tgt/release/deps/"\*.rmeta|"$work/target/$tgt/release/"*.rlib "$work/target/$tgt/release/"*.rmeta|' cross/rust/build-std-sysroot.sh
-          cross/rust/build-std-sysroot.sh
+          # Newer cargo emits rlibs into release/ and no .rmeta; the upstream
+          # script's cp aborts. Tolerate its failure, then assemble sysroot manually.
+          cross/rust/build-std-sysroot.sh || true
+          SYSROOT_DIR="$(pwd)/cross/rust/sysroot/lib/rustlib/aarch64-switch-horizon/lib"
+          mkdir -p "$SYSROOT_DIR"
+          find /tmp/uamrt-std/target/aarch64-switch-horizon -name '*.rlib' -exec cp {} "$SYSROOT_DIR/" \;
+          rustc -V > "$(pwd)/cross/rust/sysroot/rustc-version"
+          for d in "$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/"*/; do
+            b="$(basename "$d")"
+            [ "$b" = "aarch64-switch-horizon" ] || [ -e "$(pwd)/cross/rust/sysroot/lib/rustlib/$b" ] || \
+              ln -s "$d" "$(pwd)/cross/rust/sysroot/lib/rustlib/$b"
+          done
           echo "=== sysroot rlibs ==="
-          find "$(pwd)/cross/rust/sysroot" -name '*.rlib' | head -5
+          ls "$SYSROOT_DIR"/*.rlib | head -5
           meson setup build-dnro --cross-file cross/switch-dnro.cross \
             -Druntime=true -Ddnro=true -Ddlink_dir="$PWD/../libnx-dlink"
           ninja -C build-dnro
