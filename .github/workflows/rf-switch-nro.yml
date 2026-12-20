@@ -39,7 +39,7 @@ jobs:
           git clone --depth 1 https://github.com/PalindromicBreadLoaf/libuamrt.git libuamrt
           git clone --depth 1 https://github.com/devkitPro/dekotools.git dekotools
 
-      - name: Build dekotools (host: dekodef/dekomme)
+      - name: "Build dekotools (host: dekodef/dekomme)"
         run: |
           meson setup dekotools/build dekotools
           ninja -C dekotools/build
