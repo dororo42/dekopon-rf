@@ -2,7 +2,7 @@ name: citra-libretro
 
 on:
   push:
-    branches: [ "*" ]
+    branches: [ master, main ]
     tags: [ "*" ]
   pull_request:
     branches: [ master ]
