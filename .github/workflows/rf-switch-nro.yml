@@ -27,9 +27,13 @@ jobs:
           echo "/usr/local/bin" >> "$GITHUB_PATH"
           meson --version
           # libuamrt's Mesa subproject requires Rust >= 1.85
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal -c rustfmt -c rust-src
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal -c rustfmt -c rust-src || true
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" component add rustfmt rust-src --toolchain stable || true
+          RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" "$HOME/.cargo/bin/rustup" component add rustfmt rust-src --toolchain stable-x86_64-unknown-linux-gnu || true
           "$HOME/.cargo/bin/rustc" --version
+          "$HOME/.cargo/bin/rustfmt" --version || true
+          test -f "$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/Cargo.lock" && echo "rust-src OK" || echo "rust-src MISSING"
           "$HOME/.cargo/bin/cargo" install bindgen-cli cbindgen --locked || true
           "$HOME/.cargo/bin/bindgen" --version || true
           "$HOME/.cargo/bin/cbindgen" --version || true
