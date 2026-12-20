@@ -23,10 +23,14 @@ jobs:
           apt-get update || true
           apt-get install -y --no-install-recommends cmake ninja-build meson \
             python3-pip glslang-tools rustc cargo libclang-dev clang git \
-            bison flex || true
+            bison flex libdrm-dev libgbm-dev libexpat1-dev || true
           python3 -m pip install --break-system-packages --ignore-installed 'meson>=1.7.0' || true
           echo "/usr/local/bin" >> "$GITHUB_PATH"
           meson --version
+          # libuamrt's Mesa subproject requires Rust >= 1.85
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustc" --version
 
       - name: Checkout Dekopon
         uses: actions/checkout@v4
