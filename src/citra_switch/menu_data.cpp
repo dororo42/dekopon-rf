@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <memory>
@@ -763,25 +764,53 @@ const char* InstallResultText(InstallResult result) {
     }
 }
 
+// Direct-to-SD diagnostic for the library scan. LOG_INFO is buffered and does
+// not reach azahar_log.txt unless a later ERROR flushes it, so a scan that
+// stalls looks identical to a finished one. Write each stage explicitly.
+void ScanDiag(const char* line) {
+    FILE* f = std::fopen("sdmc:/switch/dekopon/rf-diag.txt", "a");
+    if (f == nullptr) {
+        return;
+    }
+    std::fputs(line, f);
+    std::fclose(f);
+}
+
 std::vector<GameEntry> ScanGames() {
     const SwitchPaths& paths = GetPaths();
+    ScanDiag("[RF-DIAG] ScanGames: start\n");
     FileUtil::CreateFullPath(paths.roms_dir);
+
+    char diag[512];
+    std::snprintf(diag, sizeof(diag), "[RF-DIAG] ScanGames: roms_dir='%s' recursive=%d\n",
+                  paths.roms_dir.c_str(), paths.scan_recursive ? 1 : 0);
+    ScanDiag(diag);
 
     const auto start = std::chrono::steady_clock::now();
     ScanCache cache;
     cache.Load();
+    ScanDiag("[RF-DIAG] ScanGames: cache loaded\n");
     std::vector<GameEntry> games;
     ScanDirectory(paths.roms_dir, games, 0, paths.scan_recursive, cache);
+    std::snprintf(diag, sizeof(diag), "[RF-DIAG] ScanGames: ScanDirectory done, %zu games\n",
+                  games.size());
+    ScanDiag(diag);
     // Only scan second dir when present.
     if (!paths.roms_dir_2.empty() && paths.roms_dir_2 != paths.roms_dir &&
         FileUtil::IsDirectory(paths.roms_dir_2)) {
         ScanDirectory(paths.roms_dir_2, games, 0, paths.scan_recursive, cache);
     }
+    ScanDiag("[RF-DIAG] ScanGames: ScanInstalled start\n");
     ScanInstalled(games, cache);
+    ScanDiag("[RF-DIAG] ScanGames: ScanInstalled done\n");
     std::erase_if(games, [](const GameEntry& game) {
         return std::ranges::find(kHiddenTitles, game.program_id) != kHiddenTitles.end();
     });
     cache.Save();
+    std::snprintf(diag, sizeof(diag),
+                  "[RF-DIAG] ScanGames: complete, %zu games, %u cache hits, %u opened\n",
+                  games.size(), cache.hits, cache.misses);
+    ScanDiag(diag);
     LOG_INFO(Frontend, "Scanned {} games in {} ms ({} files from cache, {} opened)", games.size(),
              std::chrono::duration_cast<std::chrono::milliseconds>(
                  std::chrono::steady_clock::now() - start)
