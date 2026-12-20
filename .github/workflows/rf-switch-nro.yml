@@ -16,10 +16,9 @@ jobs:
     steps:
       - name: Install build tools
         run: |
-          dkp-pacman -Syyu --noconfirm
-          dkp-pacman -S --needed --noconfirm \
-            switch-freetype switch-bzip2 switch-libpng switch-zlib \
-            switch-curl switch-libexpat
+          # devkitpro/devkita64 image already ships switch-dev + switch-portlibs
+          # (freetype, bzip2, png, zlib, curl, expat). Skip dkp-pacman: the
+          # package mirror (pkg.devkitpro.org) can 403 and is not needed here.
           apt-get update || true
           apt-get install -y --no-install-recommends cmake ninja-build meson \
             python3-pip glslang-tools rustc cargo libclang-dev clang git \
@@ -33,6 +32,11 @@ jobs:
           "$HOME/.cargo/bin/rustc" --version
           "$HOME/.cargo/bin/cargo" install bindgen-cli --locked || true
           "$HOME/.cargo/bin/bindgen" --version || true
+          echo "=== verify preinstalled Switch toolchain ==="
+          ls "$DEVKITPRO/libnx/switch_rules" "$DEVKITPRO/cmake/Switch.cmake"
+          for lib in freetype bz2 png z curl expat; do
+            test -f "$PORTLIBS/lib/lib${lib}.a" || echo "MISSING lib${lib}.a"
+          done
 
       - name: Checkout Dekopon
         uses: actions/checkout@v4
