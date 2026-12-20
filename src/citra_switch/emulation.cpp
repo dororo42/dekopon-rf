@@ -348,7 +348,10 @@ void EmuThread(std::string path) {
             system.InsertCartridge(GetInsertedCartridge());
         }
 
+        LOG_INFO(Frontend, "Core::System::Load start: '{}'", path);
         const Core::System::ResultStatus load_result = system.Load(*window, path);
+        LOG_INFO(Frontend, "Core::System::Load result: {} for '{}'",
+                 static_cast<int>(load_result), path);
         if (load_result != Core::System::ResultStatus::Success) {
             s_artic_disconnected =
                 load_result == Core::System::ResultStatus::ErrorArticDisconnected;
@@ -363,6 +366,7 @@ void EmuThread(std::string path) {
         s_load_ok = true;
 
         system.GetAppLoader().ReadProgramId(program_id);
+        LOG_INFO(Frontend, "ROM loaded: program_id={:016x} '{}'", program_id, path);
         system.GPU().ApplyPerProgramSettings(program_id);
 
         // Load any cached disk shaders

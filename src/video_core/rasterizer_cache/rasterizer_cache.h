@@ -385,7 +385,7 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
     if (output_gap != 0 &&
         (output_width != src_info.BytesInPixels(copy_width) * (src_info.is_tiled ? 8 : 1) ||
          output_gap % src_info.BytesInPixels(src_info.is_tiled ? 64 : 1) != 0)) {
-        return Settings::values.skip_texture_copy.GetValue();
+        return false;
     }
 
     SurfaceParams dst_params = src_info;
@@ -413,7 +413,7 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
 
     if (dst_surface.type == SurfaceType::Texture ||
         !CheckFormatsBlittable(src_surface.pixel_format, dst_surface.pixel_format)) {
-        return Settings::values.skip_texture_copy.GetValue();
+        return false;
     }
 
     if (!split_copy && src_rect.GetWidth() != dst_rect.GetWidth()) {
@@ -421,7 +421,7 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
             HW_GPU,
             "Surface source and destination width mismatch, skipping... src_width={}, dst_width={}",
             src_rect.GetWidth(), dst_rect.GetHeight());
-        return Settings::values.skip_texture_copy.GetValue();
+        return false;
     }
 
     const u32 src_level = split_copy ? split_copy->level : src_surface.LevelOf(src_params.addr);
@@ -474,9 +474,8 @@ bool RasterizerCache<T>::AccelerateTextureCopy(const Pica::DisplayTransferConfig
         }
         g_split_copy_hit.Add();
     } else {
-        if (!runtime.CopyTextures(src_surface, dst_surface, make_copy(src_rect, dst_rect))) {
-            return Settings::values.skip_texture_copy.GetValue();
-        }
+        // Baseline behaviour: normal-path CopyTextures is fire-and-forget.
+        runtime.CopyTextures(src_surface, dst_surface, make_copy(src_rect, dst_rect));
     }
     MarkDebugUsage(src_surface, SurfaceUsageBits::TransferSource);
     MarkDebugUsage(dst_surface, SurfaceUsageBits::TransferDest);

@@ -24,6 +24,7 @@
 #include "common/horizon_clocks.h"
 #include "common/horizon_profiling.h"
 #include "common/horizon_thread.h"
+#include "common/logging/log.h"
 
 namespace Common {
 void StopAllThreadWorkers();
@@ -134,6 +135,23 @@ SwitchFrontend::MotionState PollMotion(PadState& pad) {
     }
 
     const u64 style_set = padGetStyleSet(&pad);
+    // Diagnostic: log controller connection changes without flooding the log.
+    // Left Joy-Con disconnects reported on the optimized NRO can be correlated
+    // with these lines in sdmc:/switch/dekopon/log/azahar_log.txt.
+    {
+        static u64 last_style_set = ~u64{0};
+        static u64 last_attributes = ~u64{0};
+        const u64 attributes = padGetAttributes(&pad);
+        if (style_set != last_style_set || attributes != last_attributes) {
+            const bool left = (attributes & HidNpadAttribute_IsLeftConnected) != 0;
+            const bool right = (attributes & HidNpadAttribute_IsRightConnected) != 0;
+            LOG_INFO(Frontend,
+                     "Controller state: style_set=0x{:x} left_connected={} right_connected={}",
+                     style_set, left, right);
+            last_style_set = style_set;
+            last_attributes = attributes;
+        }
+    }
     // Some compatible Joy-Cons leave the Handheld motion data empty so give them (and old
     // firmwares), a fallback path.
     if ((style_set & HidNpadStyleTag_NpadHandheld) != 0 &&
@@ -506,6 +524,7 @@ int main(int argc, char* argv[]) {
     hidInitializeTouchScreen();
 
     SwitchFrontend::InitializeInput();
+    LOG_INFO(Frontend, "Input initialized; configuring standard pad style set");
 
     std::string pending_rom = (argc > 1 && argv[1] != nullptr) ? argv[1] : std::string{};
 
@@ -530,8 +549,10 @@ int main(int argc, char* argv[]) {
 
         padConfigureInput(1, HidNpadStyleSet_NpadStandard);
         padInitializeDefault(&pad);
+        LOG_INFO(Frontend, "Launching ROM '{}'", rom);
         StartSixAxis();
         RunGame(pad, rom);
+        LOG_INFO(Frontend, "ROM '{}' exited", rom);
         SwitchFrontend::Bench::OnGameStopped();
         StopSixAxis();
     }
