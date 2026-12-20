@@ -75,7 +75,12 @@ jobs:
           meson setup build
           ninja -C build
           export RUSTUP_TOOLCHAIN=stable
+          # Newer cargo emits rlibs into release/ rather than release/deps/;
+          # patch the script's glob to search both (the original aborts on cp).
+          sed -i 's|"$work/target/$tgt/release/deps/"\*.rlib "$work/target/$tgt/release/deps/"\*.rmeta|"$work/target/$tgt/release/"*.rlib "$work/target/$tgt/release/"*.rmeta|' cross/rust/build-std-sysroot.sh
           cross/rust/build-std-sysroot.sh
+          echo "=== sysroot rlibs ==="
+          find "$(pwd)/cross/rust/sysroot" -name '*.rlib' | head -5
           meson setup build-dnro --cross-file cross/switch-dnro.cross \
             -Druntime=true -Ddnro=true -Ddlink_dir="$PWD/../libnx-dlink"
           ninja -C build-dnro
