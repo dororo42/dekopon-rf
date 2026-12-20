@@ -24,7 +24,9 @@ jobs:
           apt-get install -y --no-install-recommends cmake ninja-build meson \
             python3-pip glslang-tools rustc cargo libclang-dev clang git \
             bison flex || true
-          python3 -m pip install --break-system-packages meson || true
+          python3 -m pip install --break-system-packages --ignore-installed 'meson>=1.7.0' || true
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          meson --version
 
       - name: Checkout Dekopon
         uses: actions/checkout@v4
