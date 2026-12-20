@@ -2,6 +2,8 @@ name: rf-switch-nro
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ "manual-nro-build" ]
 
 permissions:
   contents: read
