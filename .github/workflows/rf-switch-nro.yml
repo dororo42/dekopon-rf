@@ -27,7 +27,7 @@ jobs:
           echo "/usr/local/bin" >> "$GITHUB_PATH"
           meson --version
           # libuamrt's Mesa subproject requires Rust >= 1.85
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal -c rustfmt -c rust-src
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustc" --version
           "$HOME/.cargo/bin/cargo" install bindgen-cli cbindgen --locked || true
