@@ -510,8 +510,13 @@ int main(int argc, char* argv[]) {
     if (!have_romfs) {
         std::printf("Warning: romfsInit() failed.\n");
     }
-    if (!Common::Horizon::PinCurrentThread(Common::Horizon::CoreFrontend)) {
-        std::printf("Warning: failed to pin frontend thread to core 0.\n");
+    // RF fix: do not hard-pin the frontend thread to core 0. Newer Atmosphere
+    // builds reserve core 0 for system work; a strict pin can starve the HID
+    // and shell UI threads (symptom: no controller input, menu stuck on
+    // "Looking for games..."). Prefer core 1 but keep cores 0-2 in the mask,
+    // matching GBAStation's working 3DS stub (ideal_core=1, mask=0xE).
+    if (!Common::Horizon::PinCurrentThreadAffinity(1, 0x7)) {
+        std::printf("Warning: failed to set frontend thread affinity.\n");
     }
     Common::HorizonProfiling::RegisterCurrentThread("Main");
 
