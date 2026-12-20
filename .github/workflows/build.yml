@@ -3,7 +3,7 @@ name: citra-build
 on:
   workflow_dispatch:
   push:
-    branches: [ "*" ]
+    branches: [ master, main ]
     tags: [ "*" ]
   pull_request:
     branches: [ master ]
