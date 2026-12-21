@@ -542,8 +542,17 @@ int main(int argc, char* argv[]) {
 #endif
     hidInitializeTouchScreen();
 
+    // RF fix (aligned with Toronja/mainline Dekopon successor): configure the
+    // standard pad once, before the shell menu loop. The previous code deferred
+    // padConfigureInput() until after RunShell() returned (inside the loop),
+    // which could override borealis' global pad configuration and leave the
+    // shell with no controller input (symptom: keys unresponsive, menu stuck).
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&pad);
+
     SwitchFrontend::InitializeInput();
-    RfDiagLog("[RF-DIAG] Input initialized; configuring standard pad style set\n");
+    StartSixAxis();
+    RfDiagLog("[RF-DIAG] Input initialized; pad configured before menu loop\n");
 
     std::string pending_rom = (argc > 1 && argv[1] != nullptr) ? argv[1] : std::string{};
 
@@ -566,19 +575,16 @@ int main(int argc, char* argv[]) {
             continue;
         }
 
-        padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-        padInitializeDefault(&pad);
         char line[512];
         std::snprintf(line, sizeof(line), "[RF-DIAG] Launching ROM '%s'\n", rom.c_str());
         RfDiagLog(line);
-        StartSixAxis();
         RunGame(pad, rom);
         std::snprintf(line, sizeof(line), "[RF-DIAG] ROM '%s' exited\n", rom.c_str());
         RfDiagLog(line);
         SwitchFrontend::Bench::OnGameStopped();
-        StopSixAxis();
     }
 
+    StopSixAxis();
     SwitchFrontend::ShutdownProfileCapture();
     SwitchFrontend::ShutdownInput();
     SwitchFrontend::Shutdown();
